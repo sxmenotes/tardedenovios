@@ -10,6 +10,7 @@ import {
   Search,
   Smartphone,
   UserCheck,
+  X,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -46,17 +47,45 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
   const [query, setQuery] = useState('');
   const [panel, setPanel] = useState<PanelState>({ kind: 'ready' });
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraPaused, setCameraPaused] = useState(false);
   const [cameraStatus, setCameraStatus] = useState(
     'Usa únicamente la cámara trasera de tu dispositivo Android o iOS para leer el código QR.',
   );
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const busyRef = useRef(false);
+  const modalOpenRef = useRef(false);
   const lastScanRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
+
+  modalOpenRef.current = panel.kind !== 'ready';
+
+  const pauseScanner = () => {
+    const instance = scannerRef.current;
+    if (!instance) return;
+    try {
+      instance.pause(true);
+      setCameraPaused(true);
+    } catch {
+      // Ignore if already paused or stopped
+    }
+  };
+
+  const resumeScanner = () => {
+    const instance = scannerRef.current;
+    if (!instance) return;
+    try {
+      instance.resume();
+      setCameraPaused(false);
+      setCameraStatus('Cámara trasera activa · apunta al código QR de la entrada.');
+    } catch {
+      // If resume fails on any browser, user can tap Activar cámara trasera
+    }
+  };
 
   const stopCamera = async () => {
     const instance = scannerRef.current;
     scannerRef.current = null;
     setCameraActive(false);
+    setCameraPaused(false);
     if (!instance) return;
     try {
       if (instance.isScanning) await instance.stop();
@@ -67,6 +96,16 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
       instance.clear();
     } catch {
       // ignore clear errors
+    }
+  };
+
+  const closePopupAndResume = () => {
+    setPanel({ kind: 'ready' });
+    setQuery('');
+    busyRef.current = false;
+    lastScanRef.current = { code: '', at: Date.now() };
+    if (cameraActive) {
+      resumeScanner();
     }
   };
 
@@ -82,12 +121,19 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
     if (!event) return;
     const code = rawCode.trim();
     if (!code || busyRef.current) return;
+    if (fromCamera && modalOpenRef.current) return;
 
     const now = Date.now();
-    if (fromCamera && lastScanRef.current.code === code && now - lastScanRef.current.at < 3500) {
+    if (fromCamera && lastScanRef.current.code === code && now - lastScanRef.current.at < 2500) {
       return;
     }
     lastScanRef.current = { code, at: now };
+
+    // Immediately stop scanning while validating and waiting for operator confirmation
+    if (fromCamera) {
+      pauseScanner();
+      setCameraStatus('QR detectado · escáner pausado hasta confirmar o cerrar.');
+    }
 
     busyRef.current = true;
     setPanel({ kind: 'loading', message: 'Verificando entrada en servidor…' });
@@ -102,12 +148,13 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
         navigator.vibrate?.([80, 50, 80]);
       } else {
         setPanel({ kind: 'preview', ticket });
+        navigator.vibrate?.(40);
       }
     } catch (err) {
       setPanel({
         kind: 'error',
-        title: 'Entrada no válida',
-        message: err instanceof Error ? err.message : 'No corresponde a esta edición.',
+        title: 'QR inválido',
+        message: err instanceof Error ? err.message : 'No corresponde a una entrada de esta edición.',
       });
       navigator.vibrate?.([100, 60, 100]);
     } finally {
@@ -161,7 +208,7 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
     setCameraStatus('Solicitando permiso de cámara trasera…');
 
     try {
-      // 1. Trigger native browser permission prompt directly on user gesture (Safari iOS / Chrome / Firefox)
+      // 1. Trigger native browser permission prompt directly on user gesture
       let probeStream: MediaStream;
       try {
         probeStream = await navigator.mediaDevices.getUserMedia({
@@ -170,24 +217,20 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
         });
       } catch (firstErr) {
         const errName = firstErr instanceof Error ? firstErr.name : '';
-        // If user explicitly denied permission or camera is blocked, don't retry
         if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
           throw firstErr;
         }
-        // Fallback when 'exact' is not supported on some Android/iOS browsers
         probeStream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' } },
           audio: false,
         });
       }
 
-      // Inspect granted track and stop probe stream so Html5Qrcode can take ownership cleanly
       const track = probeStream.getVideoTracks()[0];
       const grantedDeviceId = track?.getSettings?.().deviceId;
       probeStream.getTracks().forEach((t) => t.stop());
 
       // 2. Make the #tdn-qr-reader container visible BEFORE calling scanner.start()
-      // (html5-qrcode fails if the container still has display: none / 0px width)
       setCameraActive(true);
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
@@ -212,7 +255,6 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
         void handleLookup(decodedText, true);
       };
 
-      // Pick explicit rear camera if multiple devices are exposed
       let cameraTarget: string | { facingMode: string } = { facingMode: 'environment' };
       try {
         const cameras = await Html5Qrcode.getCameras();
@@ -233,13 +275,13 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
 
       await scanner.start(cameraTarget, scanConfig, onDecoded, () => {});
 
-      // Ensure iOS Safari / Chrome inline muted playback
       const video = document.querySelector('#tdn-qr-reader video');
       if (video instanceof HTMLVideoElement) {
         video.setAttribute('playsinline', 'true');
         video.muted = true;
       }
 
+      setCameraPaused(false);
       setCameraStatus('Cámara trasera activa · apunta al código QR de la entrada.');
     } catch (err) {
       await stopCamera();
@@ -272,6 +314,19 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
     );
   }
 
+  // Color theme for popup modal:
+  // - GREEN: valid ticket ready to admit ('preview') OR confirmed check-in ('success')
+  // - YELLOW: already scanned / all people already admitted ('already_used')
+  // - RED: invalid QR ('error') OR cancelled ticket ('cancelled')
+  const popupTone: 'green' | 'yellow' | 'red' | 'neutral' =
+    panel.kind === 'preview' || panel.kind === 'success'
+      ? 'green'
+      : panel.kind === 'already_used'
+        ? 'yellow'
+        : panel.kind === 'error' || panel.kind === 'cancelled'
+          ? 'red'
+          : 'neutral';
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -290,7 +345,7 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Left: Camera + Manual Lookup */}
+        {/* Left: Rear Camera + Manual Lookup */}
         <div className="space-y-5 rounded-3xl border border-[#dfe5d9] bg-white p-6 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-sans text-base font-semibold text-[#263b2e]">Escáner QR</h2>
@@ -377,170 +432,261 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
           </div>
         </div>
 
-        {/* Right: Traffic-Light Validation Result Panel */}
-        <div
-          className={cn(
-            'flex flex-col justify-between rounded-3xl border-2 p-7 transition-colors',
-            panel.kind === 'ready' || panel.kind === 'loading'
-              ? 'border-[#d6ddd0] bg-[#f7f9f4] text-[#263b2e]'
-              : panel.kind === 'preview'
-                ? panel.ticket.admitted > 0
-                  ? 'border-amber-400 bg-amber-50 text-amber-950'
-                  : 'border-sky-400 bg-sky-50 text-sky-950'
-                : panel.kind === 'success'
-                  ? 'border-emerald-500 bg-emerald-50 text-emerald-950'
-                  : panel.kind === 'already_used'
-                    ? 'border-amber-500 bg-amber-50 text-amber-950'
-                    : 'border-rose-500 bg-rose-50 text-rose-950',
-          )}
-        >
-          {panel.kind === 'ready' && (
-            <div className="my-auto py-8 text-center">
-              <QrCode className="mx-auto h-12 w-12 text-[#8b9a84]" />
-              <h2 className="mt-4 font-editorial text-2xl text-[#263b2e]">
-                Listo para la próxima entrada
-              </h2>
-              <p className="mt-2 text-sm text-[#657264]">
-                Escanea un QR con la cámara o escribe el código del ticket / correo para validar el
-                acceso en tiempo real.
-              </p>
-            </div>
-          )}
+        {/* Right: Idle Status Card + Traffic Light Legend */}
+        <div className="flex flex-col justify-between rounded-3xl border border-[#dfe5d9] bg-[#f7f9f4] p-7 text-[#263b2e]">
+          <div className="my-auto py-8 text-center">
+            <QrCode className="mx-auto h-12 w-12 text-[#8b9a84]" />
+            <h2 className="mt-4 font-editorial text-2xl text-[#263b2e]">
+              {cameraPaused ? 'Escáner pausado' : 'Listo para la próxima entrada'}
+            </h2>
+            <p className="mt-2 text-sm text-[#657264]">
+              Al leer un código QR o buscar una entrada, el resultado aparecerá en una ventana
+              emergente y el escáner se pausará automáticamente hasta confirmar.
+            </p>
+          </div>
 
-          {panel.kind === 'loading' && (
-            <div className="my-auto py-8 text-center">
-              <p className="text-lg font-semibold">{panel.message}</p>
-            </div>
-          )}
-
-          {panel.kind === 'preview' && (
-            <div className="space-y-5">
-              <div className="flex items-center gap-3">
-                <UserCheck className="h-9 w-9 shrink-0" />
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider opacity-75">
-                    {panel.ticket.admitted > 0 ? 'Ingreso parcial previo' : 'Entrada válida'}
-                  </p>
-                  <h2 className="font-editorial text-3xl font-medium">{panel.ticket.names}</h2>
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-white/75 p-4 text-sm">
-                <p className="font-mono font-bold">{panel.ticket.ticketCode}</p>
-                <p className="mt-1">
-                  Han ingresado <strong>{panel.ticket.admitted}</strong> de{' '}
-                  <strong>{panel.ticket.partySize}</strong> personas.
-                </p>
-              </div>
-
-              <div className="grid gap-2.5">
-                {(() => {
-                  const remaining = panel.ticket.partySize - panel.ticket.admitted;
-                  return (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => void handleConfirmCheckIn(panel.ticket, remaining)}
-                        className="w-full rounded-2xl bg-[#263b2e] px-5 py-4 text-base font-semibold text-white shadow-sm hover:bg-[#36563e]"
-                      >
-                        Confirmar ingreso ({remaining}{' '}
-                        {remaining === 1 ? 'persona' : 'personas'})
-                      </button>
-                      {remaining === 2 && (
-                        <button
-                          type="button"
-                          onClick={() => void handleConfirmCheckIn(panel.ticket, 1)}
-                          className="w-full rounded-2xl border border-current/25 bg-white/70 px-5 py-3 text-sm font-semibold hover:bg-white"
-                        >
-                          Ingresar solo 1 persona (llegaron por separado)
-                        </button>
-                      )}
-                    </>
-                  );
-                })()}
-              </div>
-            </div>
-          )}
-
-          {panel.kind === 'success' && (
-            <div className="space-y-5">
-              <div className="flex items-center gap-3">
-                <CheckCircle2 className="h-10 w-10 shrink-0 text-emerald-600" />
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                    Ingreso confirmado
-                  </p>
-                  <h2 className="font-editorial text-3xl font-medium">{panel.result.names}</h2>
-                </div>
-              </div>
-              <p className="text-sm">
-                Se registró el ingreso de <strong>{panel.quantity}</strong>{' '}
-                {panel.quantity === 1 ? 'persona' : 'personas'}. Quedan{' '}
-                <strong>{panel.result.remaining}</strong> pendientes en esta entrada (
-                <code>{panel.result.ticketCode}</code>).
-              </p>
-            </div>
-          )}
-
-          {panel.kind === 'already_used' && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <AlertTriangle className="h-10 w-10 shrink-0 text-amber-600" />
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider">Entrada ya utilizada</p>
-                  <h2 className="font-editorial text-2xl font-medium">{panel.ticket.names}</h2>
-                </div>
-              </div>
-              <p className="text-sm">
-                Esta entrada (<code>{panel.ticket.ticketCode}</code>) ya completó el ingreso de sus{' '}
-                {panel.ticket.partySize} personas. No se registró un nuevo acceso.
-              </p>
-            </div>
-          )}
-
-          {panel.kind === 'cancelled' && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <XCircle className="h-10 w-10 shrink-0 text-rose-600" />
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider">Entrada cancelada</p>
-                  <h2 className="font-editorial text-2xl font-medium">{panel.ticket.names}</h2>
-                </div>
-              </div>
-              <p className="text-sm">
-                Esta inscripción fue cancelada y no autoriza ingreso. Consulta con coordinación.
-              </p>
-            </div>
-          )}
-
-          {panel.kind === 'error' && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <XCircle className="h-10 w-10 shrink-0 text-rose-600" />
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider">Revisión requerida</p>
-                  <h2 className="font-editorial text-2xl font-medium">{panel.title}</h2>
-                </div>
-              </div>
-              <p className="text-sm">{panel.message}</p>
-            </div>
-          )}
-
-          {panel.kind !== 'ready' && panel.kind !== 'loading' && (
-            <button
-              type="button"
-              onClick={() => {
-                setPanel({ kind: 'ready' });
-                setQuery('');
-              }}
-              className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-current/25 bg-white/75 px-4 py-3 text-sm font-semibold hover:bg-white"
-            >
-              <RotateCcw className="h-4 w-4" />
-              Leer siguiente entrada
-            </button>
-          )}
+          <div className="grid grid-cols-3 gap-2 border-t border-[#e1e7dc] pt-4 text-center text-[11px] font-semibold">
+            <span className="rounded-lg bg-emerald-100 px-2 py-1.5 text-emerald-900">
+              Verde · Válida
+            </span>
+            <span className="rounded-lg bg-amber-100 px-2 py-1.5 text-amber-900">
+              Amarillo · Ya leída
+            </span>
+            <span className="rounded-lg bg-rose-100 px-2 py-1.5 text-rose-900">
+              Rojo · Inválida
+            </span>
+          </div>
         </div>
       </div>
+
+      {/* Pop-up Modal for QR / Lookup Validation */}
+      {panel.kind !== 'ready' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0d1610]/70 p-4 backdrop-blur-xs"
+        >
+          <div
+            className={cn(
+              'relative w-full max-w-md rounded-3xl border-4 p-6 shadow-2xl sm:p-7',
+              popupTone === 'green'
+                ? 'border-emerald-500 bg-emerald-50 text-emerald-950'
+                : popupTone === 'yellow'
+                  ? 'border-amber-500 bg-amber-50 text-amber-950'
+                  : popupTone === 'red'
+                    ? 'border-rose-500 bg-rose-50 text-rose-950'
+                    : 'border-[#d6ddd0] bg-white text-[#263b2e]',
+            )}
+          >
+            {panel.kind !== 'loading' && (
+              <button
+                type="button"
+                onClick={closePopupAndResume}
+                aria-label="Cerrar ventana"
+                className="absolute top-4 right-4 rounded-full bg-white/70 p-2 text-current transition hover:bg-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+
+            {panel.kind === 'loading' && (
+              <div className="py-10 text-center">
+                <p className="text-lg font-semibold">{panel.message}</p>
+              </div>
+            )}
+
+            {/* GREEN: Valid ticket ready for admission */}
+            {panel.kind === 'preview' && (
+              <div className="space-y-5">
+                <div className="flex items-center gap-3 pr-8">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+                    <UserCheck className="h-6 w-6" />
+                  </span>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                      {panel.ticket.admitted > 0
+                        ? 'Entrada válida · Ingreso parcial'
+                        : 'Entrada válida'}
+                    </p>
+                    <h2 className="font-editorial text-2xl font-medium leading-tight sm:text-3xl">
+                      {panel.ticket.names}
+                    </h2>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-emerald-300 bg-white/85 p-4 text-sm">
+                  <p className="font-mono text-base font-bold">{panel.ticket.ticketCode}</p>
+                  <p className="mt-1">
+                    Han ingresado <strong>{panel.ticket.admitted}</strong> de{' '}
+                    <strong>{panel.ticket.partySize}</strong> personas.
+                  </p>
+                </div>
+
+                <div className="grid gap-2.5">
+                  {(() => {
+                    const remaining = panel.ticket.partySize - panel.ticket.admitted;
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleConfirmCheckIn(panel.ticket, remaining)}
+                          className="w-full rounded-2xl bg-emerald-700 px-5 py-4 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-800"
+                        >
+                          Aceptar ingreso ({remaining}{' '}
+                          {remaining === 1 ? 'persona' : 'personas'})
+                        </button>
+                        {remaining === 2 && (
+                          <button
+                            type="button"
+                            onClick={() => void handleConfirmCheckIn(panel.ticket, 1)}
+                            className="w-full rounded-2xl border border-emerald-400 bg-white/85 px-5 py-3 text-sm font-semibold text-emerald-950 transition hover:bg-white"
+                          >
+                            Ingresar solo 1 persona (llegaron por separado)
+                          </button>
+                        )}
+                      </>
+                    );
+                  })()}
+                  <button
+                    type="button"
+                    onClick={closePopupAndResume}
+                    className="w-full rounded-2xl px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-emerald-900/80 transition hover:bg-white/60"
+                  >
+                    Cancelar y seguir escaneando
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* GREEN: Confirmed admission */}
+            {panel.kind === 'success' && (
+              <div className="space-y-5">
+                <div className="flex items-center gap-3 pr-8">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+                    <CheckCircle2 className="h-7 w-7" />
+                  </span>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                      Ingreso confirmado
+                    </p>
+                    <h2 className="font-editorial text-2xl font-medium sm:text-3xl">
+                      {panel.result.names}
+                    </h2>
+                  </div>
+                </div>
+                <p className="rounded-2xl border border-emerald-300 bg-white/85 p-4 text-sm">
+                  Se registró el ingreso de <strong>{panel.quantity}</strong>{' '}
+                  {panel.quantity === 1 ? 'persona' : 'personas'}. Quedan{' '}
+                  <strong>{panel.result.remaining}</strong> pendientes (
+                  <code className="font-mono font-bold">{panel.result.ticketCode}</code>).
+                </p>
+                <button
+                  type="button"
+                  onClick={closePopupAndResume}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-700 px-5 py-4 text-base font-semibold text-white transition hover:bg-emerald-800"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Escanear siguiente entrada
+                </button>
+              </div>
+            )}
+
+            {/* YELLOW: Already read / all attendees already admitted */}
+            {panel.kind === 'already_used' && (
+              <div className="space-y-5">
+                <div className="flex items-center gap-3 pr-8">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white">
+                    <AlertTriangle className="h-7 w-7" />
+                  </span>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                      Entrada ya utilizada
+                    </p>
+                    <h2 className="font-editorial text-2xl font-medium sm:text-3xl">
+                      {panel.ticket.names}
+                    </h2>
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-amber-300 bg-white/85 p-4 text-sm">
+                  <p className="font-mono font-bold">{panel.ticket.ticketCode}</p>
+                  <p className="mt-1">
+                    Esta entrada ya completó el ingreso de sus{' '}
+                    <strong>{panel.ticket.partySize}</strong> personas. No se registró un nuevo
+                    acceso.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closePopupAndResume}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-600 px-5 py-4 text-base font-semibold text-white transition hover:bg-amber-700"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Cerrar y seguir escaneando
+                </button>
+              </div>
+            )}
+
+            {/* RED: Cancelled or Invalid QR */}
+            {panel.kind === 'cancelled' && (
+              <div className="space-y-5">
+                <div className="flex items-center gap-3 pr-8">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white">
+                    <XCircle className="h-7 w-7" />
+                  </span>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-rose-800">
+                      Entrada cancelada
+                    </p>
+                    <h2 className="font-editorial text-2xl font-medium sm:text-3xl">
+                      {panel.ticket.names}
+                    </h2>
+                  </div>
+                </div>
+                <p className="rounded-2xl border border-rose-300 bg-white/85 p-4 text-sm">
+                  Esta inscripción fue cancelada y no autoriza el ingreso. Consulta con coordinación.
+                </p>
+                <button
+                  type="button"
+                  onClick={closePopupAndResume}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-rose-700 px-5 py-4 text-base font-semibold text-white transition hover:bg-rose-800"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Cerrar y seguir escaneando
+                </button>
+              </div>
+            )}
+
+            {panel.kind === 'error' && (
+              <div className="space-y-5">
+                <div className="flex items-center gap-3 pr-8">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white">
+                    <XCircle className="h-7 w-7" />
+                  </span>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-rose-800">
+                      Código no válido
+                    </p>
+                    <h2 className="font-editorial text-2xl font-medium sm:text-3xl">
+                      {panel.title}
+                    </h2>
+                  </div>
+                </div>
+                <p className="rounded-2xl border border-rose-300 bg-white/85 p-4 text-sm">
+                  {panel.message}
+                </p>
+                <button
+                  type="button"
+                  onClick={closePopupAndResume}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-rose-700 px-5 py-4 text-base font-semibold text-white transition hover:bg-rose-800"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Cerrar y seguir escaneando
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
