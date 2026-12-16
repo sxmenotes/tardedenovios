@@ -150,23 +150,60 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
       setCameraStatus('La cámara requiere conexión segura HTTPS.');
       return;
     }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraStatus(
+        'Este navegador no permite abrir la cámara. Prueba con Safari, Chrome o Mozilla Firefox actualizados.',
+      );
+      return;
+    }
 
     await stopCamera();
-    setCameraStatus('Iniciando cámara trasera…');
+    setCameraStatus('Solicitando permiso de cámara trasera…');
 
     try {
+      // 1. Trigger native browser permission prompt directly on user gesture (Safari iOS / Chrome / Firefox)
+      let probeStream: MediaStream;
+      try {
+        probeStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: 'environment' } },
+          audio: false,
+        });
+      } catch (firstErr) {
+        const errName = firstErr instanceof Error ? firstErr.name : '';
+        // If user explicitly denied permission or camera is blocked, don't retry
+        if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+          throw firstErr;
+        }
+        // Fallback when 'exact' is not supported on some Android/iOS browsers
+        probeStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+      }
+
+      // Inspect granted track and stop probe stream so Html5Qrcode can take ownership cleanly
+      const track = probeStream.getVideoTracks()[0];
+      const grantedDeviceId = track?.getSettings?.().deviceId;
+      probeStream.getTracks().forEach((t) => t.stop());
+
+      // 2. Make the #tdn-qr-reader container visible BEFORE calling scanner.start()
+      // (html5-qrcode fails if the container still has display: none / 0px width)
+      setCameraActive(true);
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+
       const scanner = new Html5Qrcode('tdn-qr-reader', {
         formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
         useBarCodeDetectorIfSupported: true,
         verbose: false,
       });
       scannerRef.current = scanner;
-      setCameraActive(true);
 
       const scanConfig = {
         fps: 15,
         qrbox: (w: number, h: number) => {
-          const size = Math.floor(Math.min(w, h, 360) * 0.74);
+          const size = Math.max(160, Math.floor(Math.min(w, h, 360) * 0.74));
           return { width: size, height: size };
         },
       };
@@ -175,20 +212,26 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
         void handleLookup(decodedText, true);
       };
 
+      // Pick explicit rear camera if multiple devices are exposed
+      let cameraTarget: string | { facingMode: string } = { facingMode: 'environment' };
       try {
-        // Enforce ONLY the rear camera
-        await scanner.start({ facingMode: { exact: 'environment' } }, scanConfig, onDecoded, () => {});
-      } catch {
-        // Fallback: pick explicit rear camera by device label (never front/user camera)
         const cameras = await Html5Qrcode.getCameras();
         const rear = cameras.find((cam) =>
           /back|rear|environment|trasera|externa/i.test(cam.label),
         );
-        if (!rear) {
-          throw new Error('NO_REAR_CAMERA');
+        if (rear) {
+          cameraTarget = rear.id;
+        } else if (grantedDeviceId) {
+          const granted = cameras.find((cam) => cam.id === grantedDeviceId);
+          if (granted && !/front|user|frontal/i.test(granted.label)) {
+            cameraTarget = granted.id;
+          }
         }
-        await scanner.start(rear.id, scanConfig, onDecoded, () => {});
+      } catch {
+        // Keep facingMode: 'environment'
       }
+
+      await scanner.start(cameraTarget, scanConfig, onDecoded, () => {});
 
       // Ensure iOS Safari / Chrome inline muted playback
       const video = document.querySelector('#tdn-qr-reader video');
@@ -200,12 +243,24 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
       setCameraStatus('Cámara trasera activa · apunta al código QR de la entrada.');
     } catch (err) {
       await stopCamera();
-      const isNoRear = err instanceof Error && err.message === 'NO_REAR_CAMERA';
-      setCameraStatus(
-        isNoRear
-          ? 'No se detectó una cámara trasera disponible. Usa la búsqueda manual por código o correo.'
-          : 'No pudimos abrir la cámara trasera. Revisa los permisos del navegador (Safari, Chrome o Firefox) o usa la búsqueda manual.',
-      );
+      const name = err instanceof Error ? err.name : '';
+      if (/NotAllowed|Permission/i.test(name)) {
+        setCameraStatus(
+          'Permiso de cámara denegado. Habilita el permiso de cámara en la barra de direcciones o ajustes de Safari/Chrome y recarga.',
+        );
+      } else if (/NotFound|DevicesNotFound/i.test(name)) {
+        setCameraStatus(
+          'No se detectó una cámara trasera disponible en este dispositivo. Usa la búsqueda manual.',
+        );
+      } else if (/NotReadable|TrackStart/i.test(name)) {
+        setCameraStatus(
+          'La cámara está siendo usada por otra aplicación. Ciérrala e intenta nuevamente.',
+        );
+      } else {
+        setCameraStatus(
+          'No pudimos iniciar la cámara trasera. Verifica que estés en HTTPS y prueba en Safari, Chrome o Firefox.',
+        );
+      }
     }
   };
 
