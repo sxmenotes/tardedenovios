@@ -8,6 +8,7 @@ import {
   QrCode,
   RotateCcw,
   Search,
+  Smartphone,
   UserCheck,
   XCircle,
 } from 'lucide-react';
@@ -30,12 +31,24 @@ type PanelState =
   | { kind: 'success'; result: CheckInConfirmation; quantity: number }
   | { kind: 'error'; title: string; message: string };
 
+function isAndroidOrIosDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return (
+    /Android|iPhone|iPad|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
 export function ReceptionSection({ event }: ReceptionSectionProps) {
   const queryClient = useQueryClient();
+  const [isMobileDevice] = useState(() => isAndroidOrIosDevice());
   const [query, setQuery] = useState('');
   const [panel, setPanel] = useState<PanelState>({ kind: 'ready' });
   const [cameraActive, setCameraActive] = useState(false);
-  const [cameraStatus, setCameraStatus] = useState('Usa la cámara o escribe el código de entrada / correo.');
+  const [cameraStatus, setCameraStatus] = useState(
+    'Usa únicamente la cámara trasera de tu dispositivo Android o iOS para leer el código QR.',
+  );
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const busyRef = useRef(false);
   const lastScanRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
@@ -127,36 +140,72 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
 
   const startCamera = async () => {
     if (!event) return;
+    if (!isMobileDevice) {
+      setCameraStatus(
+        'El escáner con cámara debe abrirse obligatoriamente desde un dispositivo Android o iOS.',
+      );
+      return;
+    }
     if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
       setCameraStatus('La cámara requiere conexión segura HTTPS.');
       return;
     }
 
     await stopCamera();
-    setCameraStatus('Iniciando cámara…');
+    setCameraStatus('Iniciando cámara trasera…');
 
     try {
       const scanner = new Html5Qrcode('tdn-qr-reader', {
         formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+        useBarCodeDetectorIfSupported: true,
         verbose: false,
       });
       scannerRef.current = scanner;
       setCameraActive(true);
 
-      await scanner.start(
-        { facingMode: { ideal: 'environment' } },
-        { fps: 12, qrbox: { width: 240, height: 240 } },
-        (decodedText) => {
-          void handleLookup(decodedText, true);
+      const scanConfig = {
+        fps: 15,
+        qrbox: (w: number, h: number) => {
+          const size = Math.floor(Math.min(w, h, 360) * 0.74);
+          return { width: size, height: size };
         },
-        () => {
-          // ignore per-frame scan misses
-        },
-      );
-      setCameraStatus('Cámara activa · apunta al código QR de la entrada.');
-    } catch {
+      };
+
+      const onDecoded = (decodedText: string) => {
+        void handleLookup(decodedText, true);
+      };
+
+      try {
+        // Enforce ONLY the rear camera
+        await scanner.start({ facingMode: { exact: 'environment' } }, scanConfig, onDecoded, () => {});
+      } catch {
+        // Fallback: pick explicit rear camera by device label (never front/user camera)
+        const cameras = await Html5Qrcode.getCameras();
+        const rear = cameras.find((cam) =>
+          /back|rear|environment|trasera|externa/i.test(cam.label),
+        );
+        if (!rear) {
+          throw new Error('NO_REAR_CAMERA');
+        }
+        await scanner.start(rear.id, scanConfig, onDecoded, () => {});
+      }
+
+      // Ensure iOS Safari / Chrome inline muted playback
+      const video = document.querySelector('#tdn-qr-reader video');
+      if (video instanceof HTMLVideoElement) {
+        video.setAttribute('playsinline', 'true');
+        video.muted = true;
+      }
+
+      setCameraStatus('Cámara trasera activa · apunta al código QR de la entrada.');
+    } catch (err) {
       await stopCamera();
-      setCameraStatus('No pudimos acceder a la cámara. Revisa los permisos o usa la búsqueda manual.');
+      const isNoRear = err instanceof Error && err.message === 'NO_REAR_CAMERA';
+      setCameraStatus(
+        isNoRear
+          ? 'No se detectó una cámara trasera disponible. Usa la búsqueda manual por código o correo.'
+          : 'No pudimos abrir la cámara trasera. Revisa los permisos del navegador (Safari, Chrome o Firefox) o usa la búsqueda manual.',
+      );
     }
   };
 
@@ -190,28 +239,49 @@ export function ReceptionSection({ event }: ReceptionSectionProps) {
         <div className="space-y-5 rounded-3xl border border-[#dfe5d9] bg-white p-6 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-sans text-base font-semibold text-[#263b2e]">Escáner QR</h2>
-            {!cameraActive ? (
-              <button
-                type="button"
-                onClick={() => void startCamera()}
-                className="inline-flex items-center gap-2 rounded-full bg-[#36563e] px-4 py-2 text-xs font-semibold text-white hover:bg-[#263b2e]"
-              >
-                <Camera className="h-4 w-4" />
-                Activar cámara
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void stopCamera()}
-                className="inline-flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100"
-              >
-                <CameraOff className="h-4 w-4" />
-                Detener cámara
-              </button>
-            )}
+            {isMobileDevice &&
+              (!cameraActive ? (
+                <button
+                  type="button"
+                  onClick={() => void startCamera()}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#36563e] px-4 py-2 text-xs font-semibold text-white hover:bg-[#263b2e]"
+                >
+                  <Camera className="h-4 w-4" />
+                  Activar cámara trasera
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void stopCamera()}
+                  className="inline-flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+                >
+                  <CameraOff className="h-4 w-4" />
+                  Detener cámara
+                </button>
+              ))}
           </div>
 
-          <p className="text-xs text-[#657264]">{cameraStatus}</p>
+          {!isMobileDevice ? (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/85 p-4 text-xs leading-relaxed text-amber-950">
+              <div className="flex items-start gap-2.5">
+                <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <div>
+                  <p className="font-semibold">
+                    Escáner de cámara exclusivo para dispositivos móviles
+                  </p>
+                  <p className="mt-1">
+                    Para escanear códigos QR con la cámara, debes abrir obligatoriamente esta misma
+                    página web desde un dispositivo <strong>Android o iOS</strong> usando{' '}
+                    <strong>Safari, Chrome, Mozilla Firefox</strong> o cualquier navegador móvil (se
+                    utilizará únicamente la <strong>cámara trasera</strong>). En computador puedes
+                    consultar entradas usando la búsqueda manual por código o correo.
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-[#657264]">{cameraStatus}</p>
+          )}
 
           <div
             className={cn(
