@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Playfair Display", Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  --color-paper: #f6f1e6;
+  --color-paper-warm: #efe8d8;
+  --color-ink: #16231b;
+  --color-forest: #1e3126;
+  --color-sage: #35523d;
+  --color-brass: #b8995b;
+  --color-brass-soft: #dcc89e;
+  --color-muted: #626c60;
+  --color-line: #dad0bc;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+  }
+
+  h1, h2, h3, .font-editorial {
+    font-family: var(--font-serif);
+  }
+}
+
+/* Tactile fine cotton-paper surface (avoids flat generic digital white) */
+.portal-backdrop {
+  position: relative;
+  background-color: #f6f1e6;
+  background-image:
+    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(255, 252, 245, 0.75), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 95% 65%, rgba(217, 203, 176, 0.28), transparent 70%);
+}
+
+/* Subtle analog film / paper grain overlay */
+.film-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+}
+
+/* Bespoke double-ruled stationery frame */
+.stationery-frame {
+  position: relative;
+  background-color: #fbf8f1;
+  border: 1px solid #d7cbb3;
+}
+
+.stationery-frame::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border: 1px solid rgba(184, 153, 91, 0.28);
+  pointer-events: none;
+}
+
+.reveal-mask {
+  overflow: hidden;
+  display: block;
+}
+
+.will-change-transform {
+  will-change: transform, opacity;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+  }
+}

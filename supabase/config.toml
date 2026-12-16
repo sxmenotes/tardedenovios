@@ -1,0 +1,16 @@
+project_id = "tardes-de-novios"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage"]
+
+[db]
+port = 54322
+major_version = 17
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173/admin"
+additional_redirect_urls = ["http://localhost:5173/admin"]
+enable_signup = true
