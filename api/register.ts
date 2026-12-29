@@ -140,43 +140,57 @@ export async function POST(request: Request): Promise<Response> {
           }>;
         };
         const ticket = bundle.tickets?.[0];
+        let mailSent = false;
 
-        // 1. Live mirror to Google Sheets (non-blocking if sheet webhook fails)
+        // 1. Live mirror to Google Sheets & 2. Email dispatch via Supabase Edge Function
+        // Both must be awaited before returning in Vercel Serverless so the runtime doesn't freeze early.
         if (ticket) {
-          await sendToGoogleSheets({
-            mode: 'mirror',
-            createdAt: nowChile,
-            eventName: ticket.event?.name || eventSnapshot?.name || 'Tarde de Novios',
-            eventId,
-            ticketCode: ticket.ticketCode,
-            names: values.names.trim(),
-            email: values.email.trim().toLowerCase(),
-            phone: values.phone.trim(),
-            partySize: values.partySize,
-            weddingDate: values.weddingDate || '',
-            city: values.city.trim(),
-            source: values.source.trim(),
-            marketingAccepted: Boolean(values.marketingAccepted),
-            comments: values.comments?.trim() || '',
-          });
+          const emailHeaders: Record<string, string> = {
+            apikey: supabaseKey,
+            'Content-Type': 'application/json',
+          };
+          if (supabaseKey.startsWith('eyJ')) {
+            emailHeaders.Authorization = `Bearer ${supabaseKey}`;
+          }
 
-          // 2. Best-effort email dispatch via Supabase Edge Function
-          void fetch(`${supabaseUrl}/functions/v1/send-ticket-email`, {
-            method: 'POST',
-            headers: {
-              apikey: supabaseKey,
-              Authorization: `Bearer ${supabaseKey}`,
-              'Content-Type': 'application/json',
-            },
-            signal: AbortSignal.timeout(3000),
-            body: JSON.stringify({
-              bookingGroupId: bundle.bookingGroupId,
-              accessToken: ticket.accessToken,
+          const [, emailResult] = await Promise.allSettled([
+            sendToGoogleSheets({
+              mode: 'mirror',
+              createdAt: nowChile,
+              eventName: ticket.event?.name || eventSnapshot?.name || 'Tarde de Novios',
+              eventId,
+              ticketCode: ticket.ticketCode,
+              names: values.names.trim(),
+              email: values.email.trim().toLowerCase(),
+              phone: values.phone.trim(),
+              partySize: values.partySize,
+              weddingDate: values.weddingDate || '',
+              city: values.city.trim(),
+              source: values.source.trim(),
+              marketingAccepted: Boolean(values.marketingAccepted),
+              comments: values.comments?.trim() || '',
             }),
-          }).catch(() => {});
+            fetch(`${supabaseUrl}/functions/v1/send-ticket-email`, {
+              method: 'POST',
+              headers: emailHeaders,
+              signal: AbortSignal.timeout(5000),
+              body: JSON.stringify({
+                bookingGroupId: bundle.bookingGroupId,
+                accessToken: ticket.accessToken,
+              }),
+            }).then(async (res) => {
+              if (!res.ok) return false;
+              const data = (await res.json().catch(() => null)) as { sent?: boolean } | null;
+              return Boolean(data?.sent);
+            }),
+          ]);
+
+          if (emailResult.status === 'fulfilled') {
+            mailSent = emailResult.value;
+          }
         }
 
-        return jsonResponse({ bundle, mode: 'primary' }, 200);
+        return jsonResponse({ bundle, mode: 'primary', mailSent }, 200);
       }
 
       const errBody = (await rpcRes.json().catch(() => ({}))) as {
