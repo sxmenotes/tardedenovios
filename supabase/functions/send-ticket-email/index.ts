@@ -32,6 +32,8 @@ interface RegistrationRow {
 
 interface BrandPngBytes {
   tdnLogo: Uint8Array | null;
+  cimmaBlack: Uint8Array | null;
+  cimmaWhite: Uint8Array | null;
   organizerBlack: Uint8Array | null;
   organizerWhite: Uint8Array | null;
 }
@@ -122,14 +124,22 @@ async function fetchPngBytes(url: string): Promise<Uint8Array | null> {
 
 async function loadBrandPngs(siteUrl: string): Promise<BrandPngBytes> {
   if (!siteUrl) {
-    return { tdnLogo: null, organizerBlack: null, organizerWhite: null };
+    return {
+      tdnLogo: null,
+      cimmaBlack: null,
+      cimmaWhite: null,
+      organizerBlack: null,
+      organizerWhite: null,
+    };
   }
-  const [tdnLogo, organizerBlack, organizerWhite] = await Promise.all([
+  const [tdnLogo, cimmaBlack, cimmaWhite, organizerBlack, organizerWhite] = await Promise.all([
     fetchPngBytes(`${siteUrl}/logo-tdn.png`),
+    fetchPngBytes(`${siteUrl}/logo-cimma-black.png`),
+    fetchPngBytes(`${siteUrl}/logo-cimma-white.png`),
     fetchPngBytes(`${siteUrl}/logo-black.png`),
     fetchPngBytes(`${siteUrl}/logo-white.png`),
   ]);
-  return { tdnLogo, organizerBlack, organizerWhite };
+  return { tdnLogo, cimmaBlack, cimmaWhite, organizerBlack, organizerWhite };
 }
 
 function formatEventDate(startsAt?: string | null) {
@@ -172,7 +182,7 @@ async function buildTicketPdfBase64(
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Pase ${row.ticket_code} - Tardes de Novios`);
   pdf.setSubject(sanitizeWinAnsi(ev?.name || 'Tarde de Novios'));
-  pdf.setAuthor('Red de Proveedores del Maule');
+  pdf.setAuthor('CIMMA · Red de Proveedores del Maule');
 
   const page = pdf.addPage([W_MM * MM_TO_PT, H_MM * MM_TO_PT]);
 
@@ -286,8 +296,10 @@ async function buildTicketPdfBase64(
     }
   };
 
-  const [tdnImg, orgBlackImg, orgWhiteImg] = await Promise.all([
+  const [tdnImg, cimmaBlackImg, cimmaWhiteImg, orgBlackImg, orgWhiteImg] = await Promise.all([
     safeEmbedPng(assets.tdnLogo),
+    safeEmbedPng(assets.cimmaBlack),
+    safeEmbedPng(assets.cimmaWhite),
     safeEmbedPng(assets.organizerBlack),
     safeEmbedPng(assets.organizerWhite),
   ]);
@@ -383,23 +395,34 @@ async function buildTicketPdfBase64(
     drawText(line, 74, gridTopY + 10.2 + idx * 4.2, times, 9.4, INK);
   });
 
-  // 5. Left Sheet — Colophon
+  // 5. Left Sheet — Colophon (CIMMA first, then Red de Proveedores del Maule)
   drawLine(12, 99.5, 135.5, 99.5, HAIRLINE, 0.22);
   let orgTextX = 12;
+  if (cimmaBlackImg) {
+    const cH = 7.6;
+    const cW = (cH * cimmaBlackImg.width) / cimmaBlackImg.height;
+    page.drawImage(cimmaBlackImg, {
+      x: orgTextX * MM_TO_PT,
+      y: (H_MM - 101.5 - cH) * MM_TO_PT,
+      width: cW * MM_TO_PT,
+      height: cH * MM_TO_PT,
+    });
+    orgTextX += cW + 2.5;
+  }
   if (orgBlackImg) {
-    const orgH = 8.2;
+    const orgH = 7.6;
     const orgW = (orgH * orgBlackImg.width) / orgBlackImg.height;
     page.drawImage(orgBlackImg, {
-      x: 12 * MM_TO_PT,
-      y: (H_MM - 101.2 - orgH) * MM_TO_PT,
+      x: orgTextX * MM_TO_PT,
+      y: (H_MM - 101.5 - orgH) * MM_TO_PT,
       width: orgW * MM_TO_PT,
       height: orgH * MM_TO_PT,
     });
-    orgTextX = 12 + orgW + 2.8;
+    orgTextX += orgW + 2.8;
   }
 
-  drawText('ORGANIZA RED DE PROVEEDORES DEL MAULE', orgTextX, 106.2, helvBold, 5.6, MUTED);
-  drawText('Ingreso conjunto o por separado', 135.5, 106.2, timesItalic, 7.6, BRASS, 'right');
+  drawText('ORGANIZA CIMMA · RED DE PROVEEDORES DEL MAULE', orgTextX, 106.2, helvBold, 5.2, MUTED);
+  drawText('Ingreso conjunto o por separado', 135.5, 106.2, timesItalic, 7.4, BRASS, 'right');
 
   // 6. Right VIP Stub — Vector QR + Code Plaque + White Seal
   drawText('CONTROL DE ACCESO', STUB_CX, 13.5, helvBold, 6.3, CHAMPAGNE, 'center');
@@ -436,17 +459,30 @@ async function buildTicketPdfBase64(
   strokeRect(STUB_CX - 26, 80, 52, 10.5, BRASS, 0.28, DARK_PLAQUE);
   drawText(row.ticket_code, STUB_CX, 86.6, courierBold, 10.8, IVORY, 'center');
 
-  if (orgWhiteImg) {
-    const wH = 10.5;
-    const wW = (wH * orgWhiteImg.width) / orgWhiteImg.height;
-    page.drawImage(orgWhiteImg, {
-      x: (STUB_CX - wW / 2) * MM_TO_PT,
-      y: (H_MM - 95.2 - wH) * MM_TO_PT,
-      width: wW * MM_TO_PT,
-      height: wH * MM_TO_PT,
-    });
+  const whiteMarks: Array<{ img: PDFImage; h: number }> = [];
+  if (cimmaWhiteImg) whiteMarks.push({ img: cimmaWhiteImg, h: 9.2 });
+  if (orgWhiteImg) whiteMarks.push({ img: orgWhiteImg, h: 9.2 });
+
+  if (whiteMarks.length > 0) {
+    const measured = whiteMarks.map((m) => ({
+      img: m.img,
+      h: m.h,
+      w: (m.h * m.img.width) / m.img.height,
+    }));
+    const gap = 3.5;
+    const totalW = measured.reduce((s, m) => s + m.w, 0) + gap * (measured.length - 1);
+    let cursorX = STUB_CX - totalW / 2;
+    for (const m of measured) {
+      page.drawImage(m.img, {
+        x: cursorX * MM_TO_PT,
+        y: (H_MM - 95.8 - m.h) * MM_TO_PT,
+        width: m.w * MM_TO_PT,
+        height: m.h * MM_TO_PT,
+      });
+      cursorX += m.w + gap;
+    }
   } else {
-    drawText('Red de Proveedores del Maule', STUB_CX, 102, timesItalic, 7.2, CHAMPAGNE, 'center');
+    drawText('CIMMA · Red de Proveedores del Maule', STUB_CX, 102, timesItalic, 6.8, CHAMPAGNE, 'center');
   }
 
   const pdfBytes = await pdf.save();
@@ -533,6 +569,8 @@ Deno.serve(async (req: Request) => {
     const brandPngs = await loadBrandPngs(siteUrl);
 
     const tdnLogoSrc = brandPngs.tdnLogo ? 'cid:logo-tdn' : '';
+    const cimmaWhiteLogoSrc = brandPngs.cimmaWhite ? 'cid:logo-cimma-white' : '';
+    const cimmaBlackLogoSrc = brandPngs.cimmaBlack ? 'cid:logo-cimma-black' : '';
     const orgWhiteLogoSrc = brandPngs.organizerWhite ? 'cid:logo-white' : '';
     const orgBlackLogoSrc = brandPngs.organizerBlack ? 'cid:logo-black' : '';
 
@@ -542,6 +580,20 @@ Deno.serve(async (req: Request) => {
         filename: 'logo-tdn.png',
         content: uint8ToBase64(brandPngs.tdnLogo),
         content_id: 'logo-tdn',
+      });
+    }
+    if (brandPngs.cimmaWhite) {
+      attachments.push({
+        filename: 'logo-cimma-white.png',
+        content: uint8ToBase64(brandPngs.cimmaWhite),
+        content_id: 'logo-cimma-white',
+      });
+    }
+    if (brandPngs.cimmaBlack) {
+      attachments.push({
+        filename: 'logo-cimma-black.png',
+        content: uint8ToBase64(brandPngs.cimmaBlack),
+        content_id: 'logo-cimma-black',
       });
     }
     if (brandPngs.organizerWhite) {
@@ -675,12 +727,21 @@ Deno.serve(async (req: Request) => {
                        </div>`
                     : ''
                 }
-                <div style="font-size:10px;font-weight:700;letter-spacing:0.22em;text-transform:uppercase;color:#E5CBA0;">Red de Proveedores del Maule</div>
+                <div style="font-size:10px;font-weight:700;letter-spacing:0.22em;text-transform:uppercase;color:#E5CBA0;">CIMMA · Red de Proveedores del Maule</div>
                 <h1 style="font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:30px;line-height:1.18;color:#FBF8F1;margin:10px 0 8px;">¡Nos vemos en<br /><span style="font-style:italic;color:#E5CBA0;">Tardes de Novios!</span></h1>
                 ${
-                  orgWhiteLogoSrc
+                  cimmaWhiteLogoSrc || orgWhiteLogoSrc
                     ? `<div style="margin-top:14px;">
-                        <img src="${orgWhiteLogoSrc}" alt="Red de Proveedores del Maule" height="24" style="display:inline-block;height:24px;width:auto;opacity:0.88;" />
+                        ${
+                          cimmaWhiteLogoSrc
+                            ? `<img src="${cimmaWhiteLogoSrc}" alt="CIMMA" height="24" style="display:inline-block;vertical-align:middle;height:24px;width:auto;opacity:0.92;margin:0 8px;" />`
+                            : ''
+                        }
+                        ${
+                          orgWhiteLogoSrc
+                            ? `<img src="${orgWhiteLogoSrc}" alt="Red de Proveedores del Maule" height="24" style="display:inline-block;vertical-align:middle;height:24px;width:auto;opacity:0.92;margin:0 8px;" />`
+                            : ''
+                        }
                        </div>`
                     : ''
                 }
@@ -729,12 +790,23 @@ Deno.serve(async (req: Request) => {
             <tr>
               <td style="padding:20px 28px 26px;border-top:1px solid #E2D6BE;text-align:center;background:#F6F0E3;">
                 ${
-                  orgBlackLogoSrc
-                    ? `<img src="${orgBlackLogoSrc}" alt="Red de Proveedores del Maule" height="26" style="display:inline-block;height:26px;width:auto;opacity:0.75;margin-bottom:10px;" />`
+                  cimmaBlackLogoSrc || orgBlackLogoSrc
+                    ? `<div style="margin-bottom:10px;">
+                        ${
+                          cimmaBlackLogoSrc
+                            ? `<img src="${cimmaBlackLogoSrc}" alt="CIMMA" height="26" style="display:inline-block;vertical-align:middle;height:26px;width:auto;opacity:0.82;margin:0 8px;" />`
+                            : ''
+                        }
+                        ${
+                          orgBlackLogoSrc
+                            ? `<img src="${orgBlackLogoSrc}" alt="Red de Proveedores del Maule" height="26" style="display:inline-block;vertical-align:middle;height:26px;width:auto;opacity:0.82;margin:0 8px;" />`
+                            : ''
+                        }
+                       </div>`
                     : ''
                 }
                 <div style="font-size:11px;color:#5D665B;line-height:1.5;">
-                  Organiza <strong>Red de Proveedores del Maule</strong> · Tardes de Novios<br />
+                  Organiza <strong>CIMMA · Red de Proveedores del Maule</strong> · Tardes de Novios<br />
                   Este es un correo automático de confirmación de asistencia.
                 </div>
               </td>

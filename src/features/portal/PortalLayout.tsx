@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { Lock } from 'lucide-react';
-import { BrandLogo } from '@/components/BrandLogo';
+import { OrganizerLogos } from '@/components/BrandLogo';
 import { TdnLogo } from '@/components/TdnLogo';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -92,14 +92,14 @@ export function PortalLayout() {
 
       <footer className="mt-24 border-t border-[#dad0bc] bg-[#efe9da] px-5 py-14 no-print">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 sm:flex-row">
-          <div className="flex items-center gap-4">
-            <BrandLogo size="sm" variant="black" />
+          <div className="flex flex-wrap items-center gap-4">
+            <OrganizerLogos size="sm" variant="black" />
             <div className="text-left">
               <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#7e6d50]">
                 Organiza
               </p>
               <p className="mt-0.5 font-editorial text-base text-[#16231b]">
-                Red de Proveedores del Maule
+                CIMMA · Red de Proveedores del Maule
               </p>
             </div>
           </div>

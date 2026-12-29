@@ -17,6 +17,8 @@ export async function generateTicketQrDataUrl(ticketCode: string): Promise<strin
 
 export interface PdfBrandAssets {
   tdnLogo: string | null;
+  cimmaBlack: string | null;
+  cimmaWhite: string | null;
   organizerBlack: string | null;
   organizerWhite: string | null;
 }
@@ -40,8 +42,14 @@ async function fetchAsDataUrl(url: string): Promise<string | null> {
 }
 
 async function loadBrandAssets(): Promise<PdfBrandAssets> {
-  const [tdnLogo, organizerBlack, organizerWhite] = await Promise.all([
+  const [tdnLogo, cimmaBlack, cimmaWhite, organizerBlack, organizerWhite] = await Promise.all([
     assetCache.tdnLogo !== undefined ? assetCache.tdnLogo : fetchAsDataUrl('/logo-tdn.png'),
+    assetCache.cimmaBlack !== undefined
+      ? assetCache.cimmaBlack
+      : fetchAsDataUrl('/logo-cimma-black.png'),
+    assetCache.cimmaWhite !== undefined
+      ? assetCache.cimmaWhite
+      : fetchAsDataUrl('/logo-cimma-white.png'),
     assetCache.organizerBlack !== undefined
       ? assetCache.organizerBlack
       : fetchAsDataUrl('/logo-black.png'),
@@ -50,9 +58,11 @@ async function loadBrandAssets(): Promise<PdfBrandAssets> {
       : fetchAsDataUrl('/logo-white.png'),
   ]);
   assetCache.tdnLogo = tdnLogo;
+  assetCache.cimmaBlack = cimmaBlack;
+  assetCache.cimmaWhite = cimmaWhite;
   assetCache.organizerBlack = organizerBlack;
   assetCache.organizerWhite = organizerWhite;
-  return { tdnLogo, organizerBlack, organizerWhite };
+  return { tdnLogo, cimmaBlack, cimmaWhite, organizerBlack, organizerWhite };
 }
 
 function drawCornerMark(
@@ -297,32 +307,43 @@ export async function drawTicketPage(
   doc.text(venueLines, 74, gridTopY + 10.2, { lineHeightFactor: 1.18 });
 
   // ---------------------------------------------------------------------------
-  // 5. Left Cotton Sheet — Bottom Colophon (Black Silhouette Organizer Mark)
+  // 5. Left Cotton Sheet — Bottom Colophon (CIMMA first, then Red de Proveedores)
   // ---------------------------------------------------------------------------
   doc.setDrawColor(HAIRLINE);
   doc.setLineWidth(0.22);
   doc.line(12, 99.5, 135.5, 99.5);
 
   let orgTextX = 12;
+  if (assets.cimmaBlack) {
+    try {
+      const props = doc.getImageProperties(assets.cimmaBlack);
+      const cH = 7.6;
+      const cW = (cH * props.width) / props.height;
+      doc.addImage(assets.cimmaBlack, 'PNG', orgTextX, 101.5, cW, cH);
+      orgTextX += cW + 2.5;
+    } catch {
+      // ignore
+    }
+  }
   if (assets.organizerBlack) {
     try {
       const props = doc.getImageProperties(assets.organizerBlack);
-      const orgH = 8.2;
+      const orgH = 7.6;
       const orgW = (orgH * props.width) / props.height;
-      doc.addImage(assets.organizerBlack, 'PNG', 12, 101.2, orgW, orgH);
-      orgTextX = 12 + orgW + 2.8;
+      doc.addImage(assets.organizerBlack, 'PNG', orgTextX, 101.5, orgW, orgH);
+      orgTextX += orgW + 2.8;
     } catch {
       // ignore
     }
   }
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(5.6);
+  doc.setFontSize(5.2);
   doc.setTextColor(MUTED);
-  doc.text('ORGANIZA RED DE PROVEEDORES DEL MAULE', orgTextX, 106.2);
+  doc.text('ORGANIZA CIMMA · RED DE PROVEEDORES DEL MAULE', orgTextX, 106.2);
 
   doc.setFont('times', 'italic');
-  doc.setFontSize(7.6);
+  doc.setFontSize(7.4);
   doc.setTextColor(BRASS);
   doc.text('Ingreso conjunto o por separado', 135.5, 106.2, { align: 'right' });
 
@@ -367,21 +388,32 @@ export async function drawTicketPage(
   doc.setTextColor(IVORY);
   doc.text(ticket.ticketCode, STUB_CX, 86.6, { align: 'center' });
 
-  // White Silhouette Organizer Mark on Dark Stub
-  if (assets.organizerWhite) {
+  // White Silhouette Organizer Marks on Dark Stub (CIMMA first, then Red)
+  const whiteMarks: Array<{ data: string; h: number }> = [];
+  if (assets.cimmaWhite) whiteMarks.push({ data: assets.cimmaWhite, h: 9.2 });
+  if (assets.organizerWhite) whiteMarks.push({ data: assets.organizerWhite, h: 9.2 });
+
+  if (whiteMarks.length > 0) {
     try {
-      const props = doc.getImageProperties(assets.organizerWhite);
-      const wH = 10.5;
-      const wW = (wH * props.width) / props.height;
-      doc.addImage(assets.organizerWhite, 'PNG', STUB_CX - wW / 2, 95.2, wW, wH);
+      const measured = whiteMarks.map((m) => {
+        const p = doc.getImageProperties(m.data);
+        return { data: m.data, h: m.h, w: (m.h * p.width) / p.height };
+      });
+      const gap = 3.5;
+      const totalW = measured.reduce((s, m) => s + m.w, 0) + gap * (measured.length - 1);
+      let cursorX = STUB_CX - totalW / 2;
+      for (const m of measured) {
+        doc.addImage(m.data, 'PNG', cursorX, 95.8, m.w, m.h);
+        cursorX += m.w + gap;
+      }
     } catch {
       // ignore
     }
   } else {
     doc.setFont('times', 'italic');
-    doc.setFontSize(7.2);
+    doc.setFontSize(6.8);
     doc.setTextColor(CHAMPAGNE);
-    doc.text('Red de Proveedores del Maule', STUB_CX, 102, { align: 'center' });
+    doc.text('CIMMA · Red de Proveedores del Maule', STUB_CX, 102, { align: 'center' });
   }
 }
 
@@ -392,7 +424,7 @@ export async function downloadSingleTicketPdf(ticket: TicketPass): Promise<void>
   doc.setProperties({
     title: `Pase ${ticket.ticketCode} · Tardes de Novios`,
     subject: ticket.event.name,
-    author: 'Red de Proveedores del Maule',
+    author: 'CIMMA · Red de Proveedores del Maule',
   });
   const safeCode = ticket.ticketCode.replace(/[^A-Za-z0-9-]/g, '');
   doc.save(`pase-${safeCode}.pdf`);

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { CalendarPlus, Download, ExternalLink, MapPin } from 'lucide-react';
 import { toast } from 'sonner';
 import type { TicketPass } from '@/types/domain';
-import { BrandLogo } from '@/components/BrandLogo';
+import { OrganizerLogos } from '@/components/BrandLogo';
 import { TdnLogo } from '@/components/TdnLogo';
 import { formatChileDateTime } from '@/lib/dates';
 import { downloadSingleTicketPdf, generateTicketQrDataUrl } from '@/lib/ticket-pdf';
@@ -131,12 +131,12 @@ export function TicketCard({ ticket }: { ticket: TicketPass }) {
             </div>
           </div>
 
-          {/* Bottom Organizer Colophon (Black Silhouette without green box) */}
+          {/* Bottom Organizer Colophon (CIMMA first, then Red de Proveedores del Maule) */}
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#e2d6be] pt-4">
             <div className="flex items-center gap-3">
-              <BrandLogo variant="black" className="w-16" />
-              <span className="text-[9.5px] font-semibold uppercase tracking-[0.18em] text-[#5d665b]">
-                Organiza Red de Proveedores del Maule
+              <OrganizerLogos variant="black" size="xs" />
+              <span className="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-[#5d665b]">
+                Organiza CIMMA · Red de Proveedores del Maule
               </span>
             </div>
             <span className="font-editorial text-xs italic text-[#8b6f47]">
@@ -197,9 +197,9 @@ export function TicketCard({ ticket }: { ticket: TicketPass }) {
             </code>
           </div>
 
-          {/* White Silhouette Organizer Seal */}
+          {/* White Silhouette Organizer Seals (CIMMA first) */}
           <div className="relative z-10 mt-5">
-            <BrandLogo variant="white" className="mx-auto w-20 opacity-90" />
+            <OrganizerLogos variant="white" size="xs" className="mx-auto opacity-90" />
           </div>
         </div>
       </div>

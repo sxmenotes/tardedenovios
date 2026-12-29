@@ -14,7 +14,7 @@ import {
 import { api } from '@/lib/api';
 import { isUnlimitedCapacity } from '@/lib/dates';
 import { supabase } from '@/lib/supabase';
-import { BrandLogo } from '@/components/BrandLogo';
+import { OrganizerLogos } from '@/components/BrandLogo';
 import { AdminAuthView } from '@/features/admin/AdminAuthView';
 import { EventsSection } from '@/features/admin/EventsSection';
 import { RegistrationsSection } from '@/features/admin/RegistrationsSection';
@@ -148,7 +148,7 @@ export function AdminDashboard() {
       <header className="sticky top-0 z-30 border-b border-[#dfe5d9] bg-white px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <BrandLogo size="sm" variant="black" />
+            <OrganizerLogos size="sm" variant="black" />
             <div>
               <p className="font-editorial text-lg font-semibold leading-none text-[#263b2e]">
                 Tardes de Novios

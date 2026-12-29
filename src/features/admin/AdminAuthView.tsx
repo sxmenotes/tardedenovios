@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, KeyRound, ShieldCheck, Sparkles, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
-import { BrandLogo } from '@/components/BrandLogo';
+import { OrganizerLogos } from '@/components/BrandLogo';
 import { api } from '@/lib/api';
 import { demoStore } from '@/lib/demo-store';
 import type { StaffRole } from '@/types/domain';
@@ -95,7 +95,7 @@ export function AdminAuthView({
 
         <div className="rounded-3xl border border-[#e2dac9] bg-[#fffdf8] p-7 shadow-lg sm:p-9">
           <div className="flex items-center gap-3.5">
-            <BrandLogo size="sm" variant="black" />
+            <OrganizerLogos size="sm" variant="black" />
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#8b7358]">
                 Intranet privada
