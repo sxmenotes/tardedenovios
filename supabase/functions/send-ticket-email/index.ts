@@ -503,7 +503,9 @@ Deno.serve(async (req: Request) => {
 
   const resendKey = Deno.env.get('RESEND_API_KEY');
   const mailFrom = Deno.env.get('MAIL_FROM') || 'Tardes de Novios <entradas@tardesdenovios.cl>';
-  const siteUrl = (Deno.env.get('PUBLIC_SITE_URL') || '').replace(/\/$/, '');
+  const siteUrl = (
+    Deno.env.get('PUBLIC_SITE_URL') || 'https://tardedenovios.vercel.app'
+  ).replace(/\/$/, '');
 
   if (!resendKey) {
     return new Response(JSON.stringify({ skipped: true, reason: 'RESEND_API_KEY not configured' }), {
