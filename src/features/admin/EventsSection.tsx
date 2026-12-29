@@ -20,7 +20,9 @@ import { api } from '@/lib/api';
 import {
   formatChileDateTime,
   getComputedEventState,
+  isUnlimitedCapacity,
   toChileDateTimeLocal,
+  UNLIMITED_CAPACITY,
 } from '@/lib/dates';
 import { eventFormSchema, type EventFormValues } from '@/lib/validators';
 import { EventStatusBadge } from '@/components/StatusBadge';
@@ -59,6 +61,8 @@ export function EventsSection({ events, isAdmin, onOpenEvent }: EventsSectionPro
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [uploadingCover, setUploadingCover] = useState(false);
+  const [unlimitedCapacity, setUnlimitedCapacity] = useState(false);
+  const [lastFiniteCapacity, setLastFiniteCapacity] = useState(100);
 
   const {
     register,
@@ -76,12 +80,17 @@ export function EventsSection({ events, isAdmin, onOpenEvent }: EventsSectionPro
 
   const openCreate = () => {
     setEditingId(undefined);
+    setUnlimitedCapacity(false);
+    setLastFiniteCapacity(100);
     reset(defaultFormValues());
     setModalOpen(true);
   };
 
   const openEdit = (ev: AdminEvent) => {
+    const isUnlim = isUnlimitedCapacity(ev.capacity);
     setEditingId(ev.id);
+    setUnlimitedCapacity(isUnlim);
+    setLastFiniteCapacity(isUnlim ? 100 : ev.capacity);
     reset({
       name: ev.name,
       city: ev.city,
@@ -100,7 +109,10 @@ export function EventsSection({ events, isAdmin, onOpenEvent }: EventsSectionPro
   };
 
   const openDuplicate = (ev: AdminEvent) => {
+    const isUnlim = isUnlimitedCapacity(ev.capacity);
     setEditingId(undefined);
+    setUnlimitedCapacity(isUnlim);
+    setLastFiniteCapacity(isUnlim ? 100 : ev.capacity);
     reset({
       name: `${ev.name} (Nueva edición)`,
       city: ev.city,
@@ -116,6 +128,19 @@ export function EventsSection({ events, isAdmin, onOpenEvent }: EventsSectionPro
       status: 'draft',
     });
     setModalOpen(true);
+  };
+
+  const handleUnlimitedToggle = (checked: boolean) => {
+    setUnlimitedCapacity(checked);
+    if (checked) {
+      const current = Number(watch('capacity'));
+      if (Number.isFinite(current) && current >= 1 && current < UNLIMITED_CAPACITY) {
+        setLastFiniteCapacity(current);
+      }
+      setValue('capacity', UNLIMITED_CAPACITY, { shouldValidate: true, shouldDirty: true });
+    } else {
+      setValue('capacity', lastFiniteCapacity || 100, { shouldValidate: true, shouldDirty: true });
+    }
   };
 
   const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -209,7 +234,8 @@ export function EventsSection({ events, isAdmin, onOpenEvent }: EventsSectionPro
         <div className="grid gap-5 md:grid-cols-2">
           {events.map((ev) => {
             const state = getComputedEventState(ev);
-            const pct = Math.min(100, Math.round((ev.reservedPeople / ev.capacity) * 100));
+            const unlimited = isUnlimitedCapacity(ev.capacity);
+            const pct = unlimited ? 100 : Math.min(100, Math.round((ev.reservedPeople / ev.capacity) * 100));
 
             return (
               <article
@@ -252,19 +278,22 @@ export function EventsSection({ events, isAdmin, onOpenEvent }: EventsSectionPro
                     <div className="flex items-center justify-between text-xs">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-[#263b2e]">
                         <Users className="h-3.5 w-3.5 text-[#36563e]" />
-                        {ev.reservedPeople} / {ev.capacity} personas ({ev.registrationCount}{' '}
-                        parejas)
+                        {unlimited
+                          ? `${ev.reservedPeople} personas · Sin límite (${ev.registrationCount} parejas)`
+                          : `${ev.reservedPeople} / ${ev.capacity} personas (${ev.registrationCount} parejas)`}
                       </span>
                       <span className="font-medium text-emerald-800">
                         {ev.admittedPeople} ingresaron
                       </span>
                     </div>
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#e3e9dc]">
-                      <div
-                        className="h-full rounded-full bg-[#36563e]"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
+                    {!unlimited && (
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#e3e9dc]">
+                        <div
+                          className="h-full rounded-full bg-[#36563e]"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    )}
                   </div>
 
                   <div className="mt-5 flex flex-wrap items-center gap-2 pt-1">
@@ -374,17 +403,35 @@ export function EventsSection({ events, isAdmin, onOpenEvent }: EventsSectionPro
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#4b5b4e]">
-                    Cupo total (personas) *
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100000}
-                    {...register('capacity')}
-                    className="mt-1 w-full rounded-xl border border-[#cfd8ca] px-3.5 py-2.5 text-sm outline-none focus:border-[#36563e]"
-                  />
-                  {errors.capacity && (
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#4b5b4e]">
+                      Cupo total (personas) *
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#36563e] select-none">
+                      <input
+                        type="checkbox"
+                        checked={unlimitedCapacity}
+                        onChange={(e) => handleUnlimitedToggle(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-[#36563e]"
+                      />
+                      Sin límite
+                    </label>
+                  </div>
+                  {unlimitedCapacity ? (
+                    <div className="mt-1 flex items-center justify-between rounded-xl border border-[#cfd8ca] bg-[#f4f7f1] px-3.5 py-2.5 text-sm font-medium text-[#36563e]">
+                      <span>Sin límite de inscritos</span>
+                      <span className="text-[11px] uppercase tracking-wider text-[#657264]">Ilimitado</span>
+                    </div>
+                  ) : (
+                    <input
+                      type="number"
+                      min={1}
+                      max={99999}
+                      {...register('capacity')}
+                      className="mt-1 w-full rounded-xl border border-[#cfd8ca] px-3.5 py-2.5 text-sm outline-none focus:border-[#36563e]"
+                    />
+                  )}
+                  {errors.capacity && !unlimitedCapacity && (
                     <p className="mt-1 text-xs text-rose-700">{errors.capacity.message}</p>
                   )}
                 </div>

@@ -4,7 +4,9 @@ import {
   getComputedEventState,
   getCountdownParts,
   getRegistrationCheckInState,
+  isUnlimitedCapacity,
   toChileDateTimeLocal,
+  UNLIMITED_CAPACITY,
 } from '@/lib/dates';
 import { escapeCsvCell } from '@/lib/csv';
 import { eventFormSchema, registrationFormSchema } from '@/lib/validators';
@@ -29,6 +31,14 @@ describe('Chile timezone & event state helpers', () => {
     expect(getComputedEventState(base, Date.parse('2026-09-25T12:00:00.000Z'))).toBe('scheduled');
     expect(getComputedEventState(base, Date.parse('2026-10-10T12:00:00.000Z'))).toBe('open');
     expect(getComputedEventState({ ...base, reservedPeople: 100 }, Date.parse('2026-10-10T12:00:00.000Z'))).toBe('full');
+    expect(isUnlimitedCapacity(UNLIMITED_CAPACITY)).toBe(true);
+    expect(isUnlimitedCapacity(100)).toBe(false);
+    expect(
+      getComputedEventState(
+        { ...base, capacity: UNLIMITED_CAPACITY, reservedPeople: 100000 },
+        Date.parse('2026-10-10T12:00:00.000Z'),
+      ),
+    ).toBe('open');
     expect(getComputedEventState(base, Date.parse('2026-10-21T12:00:00.000Z'))).toBe('closed');
     expect(getComputedEventState({ ...base, status: 'draft' }, Date.parse('2026-10-10T12:00:00.000Z'))).toBe('draft');
   });

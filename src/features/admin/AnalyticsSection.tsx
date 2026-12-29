@@ -10,6 +10,7 @@ import {
 } from 'recharts';
 import { CheckCircle2, HeartHandshake, MailCheck, Users } from 'lucide-react';
 import type { AdminEvent, RegistrationRecord } from '@/types/domain';
+import { isUnlimitedCapacity } from '@/lib/dates';
 
 interface AnalyticsSectionProps {
   event: AdminEvent | undefined;
@@ -54,7 +55,8 @@ export function AnalyticsSection({ event, registrations }: AnalyticsSectionProps
     );
   }
 
-  const occupancy = Math.round((stats.totalPeople / event.capacity) * 100);
+  const unlimited = isUnlimitedCapacity(event.capacity);
+  const occupancy = unlimited ? 0 : Math.round((stats.totalPeople / event.capacity) * 100);
   const attendance =
     stats.totalPeople > 0 ? Math.round((stats.totalAdmitted / stats.totalPeople) * 100) : 0;
 
@@ -87,9 +89,13 @@ export function AnalyticsSection({ event, registrations }: AnalyticsSectionProps
           </div>
           <p className="mt-3 text-3xl font-bold text-[#263b2e]">
             {stats.totalPeople}{' '}
-            <span className="text-base font-normal text-[#758074]">/ {event.capacity}</span>
+            <span className="text-base font-normal text-[#758074]">
+              {unlimited ? '· Sin límite' : `/ ${event.capacity}`}
+            </span>
           </p>
-          <p className="mt-1 text-xs text-[#758074]">{occupancy}% de capacidad ocupada</p>
+          <p className="mt-1 text-xs text-[#758074]">
+            {unlimited ? 'Cupos ilimitados' : `${occupancy}% de capacidad ocupada`}
+          </p>
         </div>
 
         <div className="rounded-2xl border border-[#dfe5d9] bg-white p-5">

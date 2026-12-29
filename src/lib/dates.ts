@@ -75,6 +75,12 @@ export function chileLocalInputToIso(localValue: string): string {
   return new Date(utcMs).toISOString();
 }
 
+export const UNLIMITED_CAPACITY = 100000;
+
+export function isUnlimitedCapacity(capacity: number): boolean {
+  return capacity >= UNLIMITED_CAPACITY;
+}
+
 export function getComputedEventState(event: Pick<PublicEvent, 'status' | 'opensAt' | 'closesAt' | 'capacity' | 'reservedPeople'>, nowMs = Date.now()): ComputedEventState {
   if (event.status === 'draft' || event.status === 'archived' || event.status === 'closed') {
     return event.status;
@@ -84,7 +90,7 @@ export function getComputedEventState(event: Pick<PublicEvent, 'status' | 'opens
   if (!Number.isFinite(opens) || !Number.isFinite(closes)) return 'closed';
   if (nowMs >= closes) return 'closed';
   if (nowMs < opens) return 'scheduled';
-  if (event.reservedPeople >= event.capacity) return 'full';
+  if (!isUnlimitedCapacity(event.capacity) && event.reservedPeople >= event.capacity) return 'full';
   return 'open';
 }
 

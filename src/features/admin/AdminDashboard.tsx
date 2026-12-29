@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { isUnlimitedCapacity } from '@/lib/dates';
 import { supabase } from '@/lib/supabase';
 import { BrandLogo } from '@/components/BrandLogo';
 import { AdminAuthView } from '@/features/admin/AdminAuthView';
@@ -230,7 +231,11 @@ export function AdminDashboard() {
                   >
                     {events.map((ev) => (
                       <option key={ev.id} value={ev.id}>
-                        {ev.name} ({ev.reservedPeople}/{ev.capacity})
+                        {ev.name} (
+                        {isUnlimitedCapacity(ev.capacity)
+                          ? `${ev.reservedPeople} · Sin límite`
+                          : `${ev.reservedPeople}/${ev.capacity}`}
+                        )
                       </option>
                     ))}
                   </select>

@@ -141,6 +141,7 @@ export async function POST(request: Request): Promise<Response> {
         };
         const ticket = bundle.tickets?.[0];
         let mailSent = false;
+        let mailError: string | null = null;
 
         // 1. Live mirror to Google Sheets & 2. Email dispatch via Supabase Edge Function
         // Both must be awaited before returning in Vercel Serverless so the runtime doesn't freeze early.
@@ -173,24 +174,36 @@ export async function POST(request: Request): Promise<Response> {
             fetch(`${supabaseUrl}/functions/v1/send-ticket-email`, {
               method: 'POST',
               headers: emailHeaders,
-              signal: AbortSignal.timeout(5000),
+              signal: AbortSignal.timeout(9000),
               body: JSON.stringify({
                 bookingGroupId: bundle.bookingGroupId,
                 accessToken: ticket.accessToken,
               }),
             }).then(async (res) => {
-              if (!res.ok) return false;
-              const data = (await res.json().catch(() => null)) as { sent?: boolean } | null;
-              return Boolean(data?.sent);
+              const rawText = await res.text().catch(() => '');
+              if (!res.ok) {
+                throw new Error(`HTTP ${res.status}: ${rawText}`);
+              }
+              const data = JSON.parse(rawText || '{}') as { sent?: boolean; skipped?: boolean; reason?: string };
+              if (!data.sent) {
+                throw new Error(data.reason || rawText || 'Email not sent');
+              }
+              return true;
             }),
           ]);
 
           if (emailResult.status === 'fulfilled') {
             mailSent = emailResult.value;
+          } else {
+            mailError =
+              emailResult.reason instanceof Error
+                ? emailResult.reason.message
+                : String(emailResult.reason);
+            console.error('[api/register] send-ticket-email failed:', mailError);
           }
         }
 
-        return jsonResponse({ bundle, mode: 'primary', mailSent }, 200);
+        return jsonResponse({ bundle, mode: 'primary', mailSent, mailError }, 200);
       }
 
       const errBody = (await rpcRes.json().catch(() => ({}))) as {

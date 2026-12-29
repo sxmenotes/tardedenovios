@@ -4,6 +4,7 @@ import {
   EVENT_STATUS_LABELS,
   formatChileShortDate,
   getComputedEventState,
+  isUnlimitedCapacity,
 } from '@/lib/dates';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { cn } from '@/lib/cn';
@@ -30,11 +31,14 @@ export function EditionCard({
     timeZone: 'America/Santiago',
   }).format(new Date(event.startsAt));
 
-  const remaining = Math.max(0, event.capacity - event.reservedPeople);
-  const occupiedPct = Math.min(
-    100,
-    Math.round((event.reservedPeople / Math.max(1, event.capacity)) * 100),
-  );
+  const unlimited = isUnlimitedCapacity(event.capacity);
+  const remaining = unlimited ? null : Math.max(0, event.capacity - event.reservedPeople);
+  const occupiedPct = unlimited
+    ? 0
+    : Math.min(
+        100,
+        Math.round((event.reservedPeople / Math.max(1, event.capacity)) * 100),
+      );
 
   return (
     <article className="edition-sheet-anim group relative overflow-hidden border border-[#d5c7ab] bg-[#fbf8f1] shadow-[0_18px_50px_-28px_rgba(22,35,27,0.18)] transition-all duration-300 hover:border-[#b5a07a] hover:shadow-[0_24px_60px_-26px_rgba(22,35,27,0.24)]">
@@ -149,21 +153,34 @@ export function EditionCard({
 
           {isOpen && (
             <div className="mt-7 border-t border-[#e8dfc9] pt-4">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-[#16231b]">
-                  {remaining}{' '}
-                  {remaining === 1 ? 'cupo disponible' : 'cupos disponibles'}
-                </span>
-                <span className="text-[11px] uppercase tracking-[0.16em] text-[#7a7160]">
-                  Capacidad {event.capacity}
-                </span>
-              </div>
-              <div className="mt-2 h-[3px] w-full overflow-hidden bg-[#e6decb]">
-                <div
-                  className="h-full bg-[#1e3126] transition-all duration-500"
-                  style={{ width: `${Math.max(5, occupiedPct)}%` }}
-                />
-              </div>
+              {unlimited ? (
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-[#16231b]">
+                    Inscripción abierta · Sin límite de cupos
+                  </span>
+                  <span className="text-[11px] uppercase tracking-[0.16em] text-[#7a7160]">
+                    Acceso libre
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-[#16231b]">
+                      {remaining}{' '}
+                      {remaining === 1 ? 'cupo disponible' : 'cupos disponibles'}
+                    </span>
+                    <span className="text-[11px] uppercase tracking-[0.16em] text-[#7a7160]">
+                      Capacidad {event.capacity}
+                    </span>
+                  </div>
+                  <div className="mt-2 h-[3px] w-full overflow-hidden bg-[#e6decb]">
+                    <div
+                      className="h-full bg-[#1e3126] transition-all duration-500"
+                      style={{ width: `${Math.max(5, occupiedPct)}%` }}
+                    />
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
