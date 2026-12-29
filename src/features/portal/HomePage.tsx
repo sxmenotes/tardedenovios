@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 import { getComputedEventState } from '@/lib/dates';
 import { HeroSection } from '@/features/portal/HeroSection';
+import { HowItWorksStrip } from '@/features/portal/HowItWorksStrip';
 import { EditionCard } from '@/features/portal/EditionCard';
 import { RegistrationForm } from '@/features/portal/RegistrationForm';
 import { pickRandomEmptyPhrase } from '@/features/portal/emptyPhrases';
@@ -150,6 +151,7 @@ export function HomePage() {
   return (
     <div ref={pageRef} className="pb-20">
       <HeroSection />
+      <HowItWorksStrip />
 
       {/* Centered Editorial Section: Inscripciones disponibles */}
       <section id="ediciones" className="mx-auto max-w-5xl px-5 pt-20 pb-8 sm:px-8 sm:pt-28">

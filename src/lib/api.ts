@@ -347,6 +347,20 @@ export const api = {
     return mapAdminEvent(data);
   },
 
+  async setEventStatus(eventId: string, status: AdminEvent['status']): Promise<AdminEvent> {
+    if (!supabase) {
+      return demoStore.setEventStatus(eventId, status);
+    }
+    const { data, error } = await supabase
+      .from('events')
+      .update({ status })
+      .eq('id', eventId)
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return mapAdminEvent(data);
+  },
+
   async deleteEvent(eventId: string): Promise<void> {
     if (!supabase) {
       demoStore.deleteEvent(eventId);

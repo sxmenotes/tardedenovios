@@ -58,6 +58,7 @@ export function RegistrationForm({ event, onBack }: RegistrationFormProps) {
       navigate(`/entrada/${token}`, {
         state: { bundle, justCreated: true },
       });
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'No pudimos completar tu inscripción.';
       setServerError(message);

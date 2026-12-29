@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUpRight, Lock, MapPin } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Lock, MapPin, PauseCircle } from 'lucide-react';
 import type { PublicEvent } from '@/types/domain';
 import {
   EVENT_STATUS_LABELS,
@@ -25,6 +25,7 @@ export function EditionCard({
   const state = getComputedEventState(event, nowTick);
   const isOpen = state === 'open';
   const isScheduled = state === 'scheduled';
+  const isPaused = state === 'paused';
   const short = formatChileShortDate(event.startsAt);
   const year = new Intl.DateTimeFormat('es-CL', {
     year: 'numeric',
@@ -44,7 +45,12 @@ export function EditionCard({
     <article className="edition-sheet-anim group relative overflow-hidden border border-[#d5c7ab] bg-[#fbf8f1] shadow-[0_18px_50px_-28px_rgba(22,35,27,0.18)] transition-all duration-300 hover:border-[#b5a07a] hover:shadow-[0_24px_60px_-26px_rgba(22,35,27,0.24)]">
       {/* Optional Cover Photo Header */}
       {event.coverImageUrl && (
-        <div className="relative h-52 w-full overflow-hidden border-b border-[#dfd3bc] bg-[#e9e1d0]">
+        <div
+          className={cn(
+            'relative h-52 w-full overflow-hidden border-b border-[#dfd3bc] bg-[#e9e1d0]',
+            isPaused && 'pointer-events-none select-none',
+          )}
+        >
           <img
             src={event.coverImageUrl}
             alt={event.name}
@@ -55,7 +61,12 @@ export function EditionCard({
       )}
 
       {/* Two-zone Perforated Pass Grid */}
-      <div className="relative grid grid-cols-1 lg:grid-cols-[1fr_256px]">
+      <div
+        className={cn(
+          'relative grid grid-cols-1 lg:grid-cols-[1fr_256px]',
+          isPaused && 'pointer-events-none select-none opacity-80',
+        )}
+      >
         {/* Left Zone: Editorial Invitation Body */}
         <div className="relative p-6 sm:p-9">
           <span
@@ -239,7 +250,11 @@ export function EditionCard({
             ) : (
               <div className="border border-[#dad0bc] bg-[#fbf8f1]/60 px-4 py-4 text-center">
                 <p className="font-editorial text-base italic text-[#6d6658]">
-                  {state === 'full' ? 'Cupos agotados' : 'Convocatoria cerrada'}
+                  {state === 'full'
+                    ? 'Cupos agotados'
+                    : state === 'paused'
+                      ? 'Inscripción pausada'
+                      : 'Convocatoria cerrada'}
                 </p>
               </div>
             )}
@@ -254,6 +269,39 @@ export function EditionCard({
           </p>
         </div>
       </div>
+
+      {/* Frosted-Glass ("Empavonado") Overlay when Paused */}
+      {isPaused && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute inset-0 z-20 flex items-center justify-center bg-[#f6f1e6]/72 p-6 backdrop-blur-[6px]"
+        >
+          <div className="relative max-w-md border border-[#a8894c] bg-[#fbf8f1]/95 px-7 py-6 text-center shadow-[0_24px_60px_-24px_rgba(22,35,27,0.32)]">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-2.5 left-2.5 h-3 w-3 border-t border-l border-[#a8894c]"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute right-2.5 bottom-2.5 h-3 w-3 border-r border-b border-[#a8894c]"
+            />
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[#cbb78e] bg-[#f4eee1] text-[#856d47]">
+              <PauseCircle className="h-6 w-6" />
+            </div>
+            <p className="mt-3 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#856d47]">
+              Aviso temporal
+            </p>
+            <h4 className="mt-1.5 font-editorial text-2xl font-normal text-[#16231b]">
+              Inscripciones pausadas
+            </h4>
+            <p className="mt-2 text-xs leading-relaxed text-[#4f5c50] sm:text-sm">
+              Pausamos momentáneamente las inscripciones de esta edición. Vuelve a revisar en unos
+              momentos o mantente atento a nuestras redes oficiales.
+            </p>
+          </div>
+        </div>
+      )}
     </article>
   );
 }

@@ -82,13 +82,16 @@ export function isUnlimitedCapacity(capacity: number): boolean {
 }
 
 export function getComputedEventState(event: Pick<PublicEvent, 'status' | 'opensAt' | 'closesAt' | 'capacity' | 'reservedPeople'>, nowMs = Date.now()): ComputedEventState {
-  if (event.status === 'draft' || event.status === 'archived' || event.status === 'closed') {
+  if (event.status === 'draft' || event.status === 'archived') {
     return event.status;
   }
   const opens = Date.parse(event.opensAt);
   const closes = Date.parse(event.closesAt);
   if (!Number.isFinite(opens) || !Number.isFinite(closes)) return 'closed';
   if (nowMs >= closes) return 'closed';
+  if (event.status === 'closed') {
+    return nowMs >= opens ? 'paused' : 'closed';
+  }
   if (nowMs < opens) return 'scheduled';
   if (!isUnlimitedCapacity(event.capacity) && event.reservedPeople >= event.capacity) return 'full';
   return 'open';
@@ -116,6 +119,7 @@ export const EVENT_STATUS_LABELS: Record<ComputedEventState, string> = {
   draft: 'Borrador',
   scheduled: 'Próximamente',
   open: 'Inscripciones abiertas',
+  paused: 'Inscripciones pausadas',
   full: 'Cupos completos',
   closed: 'Inscripciones cerradas',
   archived: 'Archivado',

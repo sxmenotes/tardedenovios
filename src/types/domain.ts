@@ -1,6 +1,6 @@
 export type EventStatus = 'draft' | 'scheduled' | 'open' | 'closed' | 'archived';
 
-export type ComputedEventState = 'draft' | 'scheduled' | 'open' | 'full' | 'closed' | 'archived';
+export type ComputedEventState = 'draft' | 'scheduled' | 'open' | 'paused' | 'full' | 'closed' | 'archived';
 
 export type StaffRole = 'admin' | 'coordinator' | 'reception';
 

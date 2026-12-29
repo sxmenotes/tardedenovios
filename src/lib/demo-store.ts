@@ -421,6 +421,20 @@ export const demoStore = {
     return created;
   },
 
+  setEventStatus(eventId: string, status: AdminEvent['status']): AdminEvent {
+    const db = loadDb();
+    const idx = db.events.findIndex((e) => e.id === eventId);
+    if (idx === -1) throw new Error('Evento no encontrado.');
+    const updated: AdminEvent = {
+      ...db.events[idx],
+      status,
+      updatedAt: new Date().toISOString(),
+    };
+    db.events[idx] = updated;
+    saveDb(db);
+    return updated;
+  },
+
   deleteEvent(eventId: string): void {
     const db = loadDb();
     const ev = db.events.find((e) => e.id === eventId);

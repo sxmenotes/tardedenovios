@@ -453,7 +453,7 @@ async function buildTicketPdfBase64(
   return uint8ToBase64(pdfBytes);
 }
 
-Deno.serve(async (req) => {
+Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
@@ -527,14 +527,40 @@ Deno.serve(async (req) => {
 
     // Ticket viewer route uses accessToken (/entrada/:token)
     const bundleUrl = siteUrl ? `${siteUrl}/entrada/${encodeURIComponent(accessToken)}` : '';
-    const tdnLogoUrl = siteUrl ? `${siteUrl}/logo-tdn.png` : '';
-    const orgWhiteLogoUrl = siteUrl ? `${siteUrl}/logo-white.png` : '';
-    const orgBlackLogoUrl = siteUrl ? `${siteUrl}/logo-black.png` : '';
 
-    // Load brand PNGs once and generate PDF attachments in parallel (best-effort)
-    const attachments: Array<{ filename: string; content: string }> = [];
+    // Load brand PNGs once: used both for PDF generation and inline CID email images
+    // (avoids external image URL domain mismatch warnings in Resend / Gmail)
+    const brandPngs = await loadBrandPngs(siteUrl);
+
+    const tdnLogoSrc = brandPngs.tdnLogo ? 'cid:logo-tdn' : '';
+    const orgWhiteLogoSrc = brandPngs.organizerWhite ? 'cid:logo-white' : '';
+    const orgBlackLogoSrc = brandPngs.organizerBlack ? 'cid:logo-black' : '';
+
+    const attachments: Array<{ filename: string; content: string; content_id?: string }> = [];
+    if (brandPngs.tdnLogo) {
+      attachments.push({
+        filename: 'logo-tdn.png',
+        content: uint8ToBase64(brandPngs.tdnLogo),
+        content_id: 'logo-tdn',
+      });
+    }
+    if (brandPngs.organizerWhite) {
+      attachments.push({
+        filename: 'logo-white.png',
+        content: uint8ToBase64(brandPngs.organizerWhite),
+        content_id: 'logo-white',
+      });
+    }
+    if (brandPngs.organizerBlack) {
+      attachments.push({
+        filename: 'logo-black.png',
+        content: uint8ToBase64(brandPngs.organizerBlack),
+        content_id: 'logo-black',
+      });
+    }
+
+    let hasPdfAttachment = false;
     try {
-      const brandPngs = await loadBrandPngs(siteUrl);
       const pdfResults = await Promise.allSettled(
         typedRows.map(async (row) => {
           const content = await buildTicketPdfBase64(row, verified.names, brandPngs);
@@ -545,6 +571,7 @@ Deno.serve(async (req) => {
       for (const result of pdfResults) {
         if (result.status === 'fulfilled') {
           attachments.push(result.value);
+          hasPdfAttachment = true;
         }
       }
     } catch {
@@ -556,7 +583,6 @@ Deno.serve(async (req) => {
         const ev = Array.isArray(row.events) ? row.events[0] : row.events;
         const { dateStr, weekdayStr, timeStr } = formatEventDate(ev?.starts_at);
         const venueParts = [ev?.location, ev?.city].filter(Boolean).join(' · ');
-        const mapsUrl = ev?.maps_url?.trim() || '';
         const partyLabel = row.party_size === 1 ? '1 persona' : `${row.party_size} personas`;
 
         return `
@@ -591,11 +617,6 @@ Deno.serve(async (req) => {
                   <td style="width:50%;vertical-align:top;padding-left:10px;border-left:1px solid #EAE0CC;">
                     <div style="font-size:10px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#A8894C;">Lugar</div>
                     <div style="font-family:Georgia,'Times New Roman',serif;font-size:14px;color:#142018;margin-top:4px;line-height:1.35;">${escapeHtml(venueParts || 'Por confirmar')}</div>
-                    ${
-                      mapsUrl
-                        ? `<div style="margin-top:4px;"><a href="${escapeHtml(mapsUrl)}" style="font-size:12px;color:#24392B;font-weight:600;text-decoration:underline;">Ver en mapa</a></div>`
-                        : ''
-                    }
                   </td>
                 </tr>
               </table>
@@ -610,7 +631,7 @@ Deno.serve(async (req) => {
                     <div style="font-family:'Courier New',Courier,monospace;font-size:18px;font-weight:700;color:#FBF8F1;letter-spacing:0.08em;margin-top:2px;">${escapeHtml(row.ticket_code)}</div>
                   </td>
                   <td style="vertical-align:middle;text-align:right;font-size:11px;color:#B8C2B5;">
-                    ${attachments.length > 0 ? 'PDF adjunto en este correo' : 'Código válido en recepción'}
+                    ${hasPdfAttachment ? 'PDF adjunto en este correo' : 'Código válido en recepción'}
                   </td>
                 </tr>
               </table>
@@ -621,7 +642,7 @@ Deno.serve(async (req) => {
       .join('');
 
     const safeNames = escapeHtml(verified.names);
-    const hasAttachment = attachments.length > 0;
+    const hasAttachment = hasPdfAttachment;
     const preheader = hasAttachment
       ? `Tu entrada PDF y código QR para ${primaryEventName} ya están listos.`
       : `Tu pase y código QR para ${primaryEventName} ya están confirmados.`;
@@ -648,18 +669,18 @@ Deno.serve(async (req) => {
             <tr>
               <td style="background:#131F18;padding:30px 28px 26px;text-align:center;border-bottom:2px solid #A8894C;">
                 ${
-                  tdnLogoUrl
+                  tdnLogoSrc
                     ? `<div style="display:inline-block;background:#FAF6EE;border-radius:999px;padding:8px;border:1px solid #A8894C;margin-bottom:14px;">
-                        <img src="${escapeHtml(tdnLogoUrl)}" alt="Tardes de Novios" width="64" height="64" style="display:block;width:64px;height:64px;object-fit:contain;" />
+                        <img src="${tdnLogoSrc}" alt="Tardes de Novios" width="64" height="64" style="display:block;width:64px;height:64px;object-fit:contain;" />
                        </div>`
                     : ''
                 }
                 <div style="font-size:10px;font-weight:700;letter-spacing:0.22em;text-transform:uppercase;color:#E5CBA0;">Red de Proveedores del Maule</div>
                 <h1 style="font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:30px;line-height:1.18;color:#FBF8F1;margin:10px 0 8px;">¡Nos vemos en<br /><span style="font-style:italic;color:#E5CBA0;">Tardes de Novios!</span></h1>
                 ${
-                  orgWhiteLogoUrl
+                  orgWhiteLogoSrc
                     ? `<div style="margin-top:14px;">
-                        <img src="${escapeHtml(orgWhiteLogoUrl)}" alt="Red de Proveedores del Maule" height="24" style="display:inline-block;height:24px;width:auto;opacity:0.88;" />
+                        <img src="${orgWhiteLogoSrc}" alt="Red de Proveedores del Maule" height="24" style="display:inline-block;height:24px;width:auto;opacity:0.88;" />
                        </div>`
                     : ''
                 }
@@ -708,8 +729,8 @@ Deno.serve(async (req) => {
             <tr>
               <td style="padding:20px 28px 26px;border-top:1px solid #E2D6BE;text-align:center;background:#F6F0E3;">
                 ${
-                  orgBlackLogoUrl
-                    ? `<img src="${escapeHtml(orgBlackLogoUrl)}" alt="Red de Proveedores del Maule" height="26" style="display:inline-block;height:26px;width:auto;opacity:0.75;margin-bottom:10px;" />`
+                  orgBlackLogoSrc
+                    ? `<img src="${orgBlackLogoSrc}" alt="Red de Proveedores del Maule" height="26" style="display:inline-block;height:26px;width:auto;opacity:0.75;margin-bottom:10px;" />`
                     : ''
                 }
                 <div style="font-size:11px;color:#5D665B;line-height:1.5;">

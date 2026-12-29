@@ -205,27 +205,27 @@ export function TicketCard({ ticket }: { ticket: TicketPass }) {
       </div>
 
       {/* Action Bar below the Pass */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#dfd3bc] bg-[#f3ecdd] px-6 py-3.5 no-print">
-        <p className="text-xs text-[#5d665b]">
-          Descarguen este pase oficial en PDF para presentarlo el día del evento.
+      <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#dfd3bc] bg-[#f3ecdd] px-6 py-4.5 no-print">
+        <p className="text-xs font-medium text-[#4a574b] sm:text-sm">
+          Descarguen su pase oficial en PDF para presentarlo el día del evento.
         </p>
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => downloadTicketCalendar(ticket)}
-            className="inline-flex items-center gap-1.5 border border-[#c3b394] bg-[#faf6ee] px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.15em] text-[#142018] transition hover:border-[#142018] hover:bg-white"
+            className="inline-flex items-center gap-2 border border-[#bfa982] bg-[#faf6ee] px-4.5 py-3 text-xs font-semibold uppercase tracking-[0.15em] text-[#142018] transition hover:border-[#142018] hover:bg-white"
           >
-            <CalendarPlus className="h-3.5 w-3.5" />
+            <CalendarPlus className="h-4 w-4" />
             Calendario
           </button>
           <button
             type="button"
             disabled={downloading}
             onClick={handleDownloadPdf}
-            className="inline-flex items-center gap-1.5 bg-[#142018] px-5 py-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#fbf8f1] transition hover:bg-[#35523d] disabled:opacity-60"
+            className="inline-flex items-center gap-2.5 border border-[#a8894c] bg-[#16231b] px-7 py-3 text-xs font-bold uppercase tracking-[0.16em] text-[#e5cba0] shadow-[0_12px_28px_-12px_rgba(22,35,27,0.6)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#24392b] hover:text-[#fbf8f1] disabled:opacity-60 sm:text-[13px]"
           >
-            <Download className="h-3.5 w-3.5" />
-            {downloading ? 'Generando…' : 'Descargar pase PDF'}
+            <Download className="h-4.5 w-4.5" />
+            {downloading ? 'Generando PDF…' : 'Descargar pase PDF'}
           </button>
         </div>
       </div>

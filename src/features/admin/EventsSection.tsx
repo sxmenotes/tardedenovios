@@ -8,6 +8,8 @@ import {
   ExternalLink,
   ImagePlus,
   MapPin,
+  PauseCircle,
+  PlayCircle,
   Plus,
   Trash2,
   Users,
@@ -61,6 +63,7 @@ export function EventsSection({ events, isAdmin, onOpenEvent }: EventsSectionPro
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [uploadingCover, setUploadingCover] = useState(false);
+  const [togglingStatusId, setTogglingStatusId] = useState<string | null>(null);
   const [unlimitedCapacity, setUnlimitedCapacity] = useState(false);
   const [lastFiniteCapacity, setLastFiniteCapacity] = useState(100);
 
@@ -171,6 +174,25 @@ export function EventsSection({ events, isAdmin, onOpenEvent }: EventsSectionPro
       setModalOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar el evento.');
+    }
+  };
+
+  const handleTogglePause = async (ev: AdminEvent, currentlyPaused: boolean) => {
+    const nextStatus = currentlyPaused ? 'open' : 'closed';
+    setTogglingStatusId(ev.id);
+    try {
+      await api.setEventStatus(ev.id, nextStatus);
+      await queryClient.invalidateQueries({ queryKey: ['admin-events'] });
+      await queryClient.invalidateQueries({ queryKey: ['public-events'] });
+      toast.success(
+        currentlyPaused
+          ? 'Inscripciones reanudadas.'
+          : 'Inscripciones pausadas temporalmente.',
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo cambiar el estado.');
+    } finally {
+      setTogglingStatusId(null);
     }
   };
 
@@ -322,6 +344,30 @@ export function EventsSection({ events, isAdmin, onOpenEvent }: EventsSectionPro
                           <Copy className="h-3.5 w-3.5" />
                           Duplicar
                         </button>
+                        {(state === 'open' || state === 'full' || state === 'paused') && (
+                          <button
+                            type="button"
+                            disabled={togglingStatusId === ev.id}
+                            onClick={() => void handleTogglePause(ev, state === 'paused')}
+                            className={
+                              state === 'paused'
+                                ? 'inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900 transition hover:bg-emerald-100 disabled:opacity-60'
+                                : 'inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-950 transition hover:bg-amber-100 disabled:opacity-60'
+                            }
+                          >
+                            {state === 'paused' ? (
+                              <>
+                                <PlayCircle className="h-3.5 w-3.5" />
+                                Reanudar
+                              </>
+                            ) : (
+                              <>
+                                <PauseCircle className="h-3.5 w-3.5" />
+                                Pausar inscripción
+                              </>
+                            )}
+                          </button>
+                        )}
                         {ev.registrationCount === 0 && (
                           <button
                             type="button"

@@ -15,6 +15,7 @@ export function EventStatusBadge({
   const styles: Record<ComputedEventState, string> = {
     open: 'bg-emerald-50 text-emerald-900 border-emerald-200',
     scheduled: 'bg-amber-50 text-amber-900 border-amber-200',
+    paused: 'bg-amber-50 text-amber-950 border-amber-300',
     full: 'bg-rose-50 text-rose-900 border-rose-200',
     closed: 'bg-stone-100 text-stone-700 border-stone-200',
     draft: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -32,7 +33,7 @@ export function EventStatusBadge({
       <span
         className={cn('h-1.5 w-1.5 rounded-full', {
           'bg-emerald-600 animate-pulse': state === 'open',
-          'bg-amber-500': state === 'scheduled',
+          'bg-amber-500': state === 'scheduled' || state === 'paused',
           'bg-rose-500': state === 'full',
           'bg-stone-400': state === 'closed' || state === 'draft' || state === 'archived',
         })}

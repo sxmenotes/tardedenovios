@@ -39,6 +39,9 @@ describe('Chile timezone & event state helpers', () => {
         Date.parse('2026-10-10T12:00:00.000Z'),
       ),
     ).toBe('open');
+    expect(
+      getComputedEventState({ ...base, status: 'closed' }, Date.parse('2026-10-10T12:00:00.000Z')),
+    ).toBe('paused');
     expect(getComputedEventState(base, Date.parse('2026-10-21T12:00:00.000Z'))).toBe('closed');
     expect(getComputedEventState({ ...base, status: 'draft' }, Date.parse('2026-10-10T12:00:00.000Z'))).toBe('draft');
   });
